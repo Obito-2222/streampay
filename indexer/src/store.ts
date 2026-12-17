@@ -294,6 +294,7 @@ export class StreamStore extends EventEmitter {
             streamId: event.streamId,
             ledgerClosedAt: event.ledgerClosedAt,
             data: event.data as Record<string, unknown>,
+            schemaVersion: event.schemaVersion,
           });
         } catch (err) {
           console.error("Failed to queue webhook delivery for event:", err);

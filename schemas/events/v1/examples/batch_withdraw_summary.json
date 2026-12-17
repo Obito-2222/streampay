@@ -1,0 +1,11 @@
+{
+  "requested": 10,
+  "settled": [
+    {
+      "amount": 1000000,
+      "stream_id": 1
+    }
+  ],
+  "skipped": 10,
+  "total": 1000000
+}

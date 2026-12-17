@@ -339,6 +339,7 @@ export class ShardedStore {
           ledger: Number(r.ledger),
           ledger_cursor: String(r.ledger_cursor),
           payload: parsePayload(r.payload),
+          schema_version: Number(r.schema_version ?? 1),
           ingested_at: String(r.ingested_at),
           retracted_at: (r.retracted_at as string | null) ?? null,
           retract_reason: (r.retract_reason as string | null) ?? null,

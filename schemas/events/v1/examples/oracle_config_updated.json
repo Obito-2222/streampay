@@ -1,0 +1,4 @@
+{
+  "max_stale_seconds": 86400,
+  "threshold": 250
+}

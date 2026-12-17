@@ -9,6 +9,14 @@ import { IngestPipeline, type EventsPage, type TickReport } from "./ingest/pipel
 import type { SequencerMetrics } from "./ingest/sequencer.js";
 import { WebhookDispatcher } from "./webhooks/dispatcher.js";
 import { validateWebhookUrl } from "./webhooks/ssrf.js";
+import {
+  listExamples,
+  listExampleEventTypes,
+  normalizeExampleVersion,
+  readExample,
+  schemaVersionNumber,
+  supportedSchemaVersions,
+} from "./webhooks/examples.js";
 import { OutboxDispatcher } from "./outbox/dispatcher.js";
 import { OutboxMetrics } from "./outbox/metrics.js";
 import { httpPushTransport } from "./outbox/http-transport.js";
@@ -555,6 +563,63 @@ export function createApp(
     const success = store.webhooks.replayDLQItem(req.params.id);
     if (!success) return res.status(404).json({ error: "DLQ item not found" });
     return res.json({ ok: true, replayed: true });
+  });
+
+  // Read-only example-payload registry (#876). Lists versions/event types and
+  // serves the checked-in synthetic fixture for a given version + event type.
+  // Unknown versions answer 404 with the supported version list.
+  const unknownExampleVersion = (res: express.Response, rawVersion: unknown) =>
+    res.status(404).json({
+      error: `unknown schema version: ${String(rawVersion)}`,
+      supportedVersions: supportedSchemaVersions(),
+    });
+
+  const serveExample = (
+    res: express.Response,
+    versionParam: unknown,
+    eventType: unknown
+  ) => {
+    const version = normalizeExampleVersion(versionParam);
+    if (!version) return unknownExampleVersion(res, versionParam);
+    const eventTypes = listExampleEventTypes(version);
+    if (eventType === undefined) {
+      return res.json({ version, schemaVersion: schemaVersionNumber(version), eventTypes });
+    }
+    if (typeof eventType !== "string" || !/^[a-z0-9_]+$/.test(eventType)) {
+      return res.status(400).json({ error: "eventType must be an event key such as stream_created" });
+    }
+    const example = readExample(version, eventType);
+    if (example === null) {
+      return res.status(404).json({
+        error: `unknown event type: ${eventType}`,
+        version,
+        supportedVersions: supportedSchemaVersions(),
+        eventTypes,
+      });
+    }
+    return res.json({ version, schemaVersion: schemaVersionNumber(version), eventType, example });
+  };
+
+  app.get("/api/webhooks/examples", (req, res) => {
+    const rawVersion = req.query.version;
+    const rawEvent = req.query.eventType ?? req.query.event;
+    if (rawVersion !== undefined) {
+      return serveExample(res, rawVersion, typeof rawEvent === "string" ? rawEvent : undefined);
+    }
+    if (rawEvent !== undefined) {
+      return serveExample(res, "v1", rawEvent);
+    }
+    return res.json(listExamples());
+  });
+
+  app.get("/api/webhooks/examples/:version", (req, res) => {
+    const rawVersion = req.params.version;
+    const rawEvent = req.query.eventType ?? req.query.event;
+    return serveExample(res, rawVersion, typeof rawEvent === "string" ? rawEvent : undefined);
+  });
+
+  app.get("/api/webhooks/examples/:version/:eventType", (req, res) => {
+    return serveExample(res, req.params.version, req.params.eventType);
   });
 
   // ---------- WASM plugin management API (#580) ----------

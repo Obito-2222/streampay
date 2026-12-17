@@ -2,8 +2,40 @@ import { canonicalizeJson, generateSignatureHeader } from "../webhooks/hmac.js";
 import { validateWebhookUrl } from "../webhooks/ssrf.js";
 import type { OutboxIntent } from "./types.js";
 import type { OutboxConsumerConfig, OutboxTransport, TransportResult } from "./transport.js";
+import { schemaVersionOrCurrent } from "../webhooks/schema-version.js";
 
 const DELIVERY_TIMEOUT_MS = 10_000;
+
+export interface OutboxEnvelope {
+  delivery_id: string;
+  event_id: string;
+  event_type: string;
+  /** camelCase alias of `event_type` (#876); both keys are always present. */
+  eventType: string;
+  /** Registry payload schema version, preserved for the life of the intent (#876). */
+  schemaVersion: number;
+  stream_id: string | null;
+  seq: number;
+  ledger: number;
+  timestamp: number;
+  payload: Record<string, unknown>;
+}
+
+/** Build the canonical outbox delivery body; additive to the historical shape. */
+export function buildOutboxEnvelope(intent: OutboxIntent, timestamp: number): OutboxEnvelope {
+  return {
+    delivery_id: intent.idempotency_key,
+    event_id: intent.event_id,
+    event_type: intent.name,
+    eventType: intent.name,
+    schemaVersion: schemaVersionOrCurrent(intent.schema_version),
+    stream_id: intent.stream_id,
+    seq: intent.event_seq,
+    ledger: intent.ledger,
+    timestamp,
+    payload: intent.payload,
+  };
+}
 
 /**
  * Default push transport: HTTPS POST of the canonical StreamPay envelope with
@@ -19,16 +51,7 @@ export const httpPushTransport: OutboxTransport = async (
   const ssrf = await validateWebhookUrl(consumer.url);
   if (!ssrf.safe) return { ok: false, status: 403, error: `SSRF blocked: ${ssrf.reason}` };
 
-  const envelope = {
-    delivery_id: intent.idempotency_key,
-    event_id: intent.event_id,
-    event_type: intent.name,
-    stream_id: intent.stream_id,
-    seq: intent.event_seq,
-    ledger: intent.ledger,
-    timestamp: Math.floor(Date.now() / 1000),
-    payload: intent.payload,
-  };
+  const envelope = buildOutboxEnvelope(intent, Math.floor(Date.now() / 1000));
   const body = canonicalizeJson(envelope);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",

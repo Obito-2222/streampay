@@ -11,6 +11,8 @@ export async function GET(req: Request) {
     path = "/api/webhooks/deliveries";
   } else if (type === "dlq") {
     path = "/api/webhooks/dlq";
+  } else if (type === "examples") {
+    path = "/api/webhooks/examples";
   }
 
   try {

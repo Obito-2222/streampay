@@ -141,3 +141,82 @@ with the topic layout in `x-streampay.topics` / `x-streampay.topicSchema` and
 the data map in `properties`. `registry.json`'s `fingerprints` table lets any
 consumer assert — without parsing — that they are decoding exactly the shape
 they tested against.
+
+## Webhook payload schema versioning policy (#876)
+
+Every delivered webhook envelope (both the legacy `/api/webhooks/*` dispatcher
+and the transactional outbox transport) carries:
+
+- `schemaVersion`: the registry version of the `payload` object (currently
+  `1`). It is an integer, not a string; `v1` in a URL/registry path means
+  `schemaVersion: 1`.
+- `eventType`: the event key (for example `stream_created`). The historical
+  `event_type` key is kept unchanged for existing consumers; new fields are
+  additive only.
+
+```json
+{
+  "event_id": "…",
+  "event_type": "stream_created",
+  "eventType": "stream_created",
+  "schemaVersion": 1,
+  "stream_id": "1",
+  "timestamp": 1700000000,
+  "payload": { "sender": "G…", "deposit": 1000000, "…": "…" }
+}
+```
+
+### Additive changes (same schemaVersion)
+
+Adding a new field, a new event type, a new enum variant or a nullable field
+is additive. It keeps `schemaVersion: 1`, ships in `v1/`, and is recorded in
+[`CHANGELOG.md`](CHANGELOG.md) by the compatibility gate. Consumers MUST ignore
+unknown fields and MUST NOT assume an object has only the fields they know.
+
+### Breaking changes (new schemaVersion)
+
+Removing or renaming a field, changing a field's type or meaning, or changing
+the topic layout is breaking. It requires a new registry version directory
+(`v2/`), a new `schemaVersion: 2` envelope value, and the v1 + v2 coexistence
+migration described above. The old version stays served read-only for the
+deprecation window.
+
+### Deprecation window
+
+A deprecated schema version stays published and served (schemas, examples and
+`GET /api/webhooks/examples/:version/...`) for **at least 180 days after the
+successor version is released**, and never fewer than two consecutive
+releases. During the window both versions are delivered on request: a
+consumer opts in by sending the version in its subscription configuration,
+and the registry keeps one example per event type per version. After the
+window the deprecated version's examples move to the version's own directory
+and the API lists it as unsupported (404 responses include the supported
+version list).
+
+### Replay and DLQ entries
+
+The schema version is captured when an event is ingested and stored with the
+outbox event / webhook delivery. Retries and DLQ replays reuse the stored
+version — an old entry is never silently upgraded to a newer schema version.
+
+### Example-payload registry
+
+`v1/examples/<event_key>.json` holds one checked-in synthetic fixture per
+event type and version. Fixtures use placeholder addresses and zero hashes —
+never real addresses or secrets. `scripts/validate_event_examples.mjs` runs
+in CI and fails when an event has no example or an example does not validate
+against its JSON Schema; `scripts/generate_event_examples.mjs` recreates the
+deterministic fixtures.
+
+The read-only HTTP API serves the registry:
+
+- `GET /api/webhooks/examples` — versions and event types per version.
+- `GET /api/webhooks/examples/v1` — event types available at v1.
+- `GET /api/webhooks/examples/v1/stream_created` — `{ schemaVersion,
+  eventType, example }`.
+- `GET /api/webhooks/examples?version=v1&eventType=stream_created` — same as
+  the path form. Query parameter `event` is accepted as an alias.
+- An unknown version returns `404` with `{ error, supportedVersions }`.
+
+The settings page (`frontend/app/settings/webhooks/page.tsx`) links to the
+registry through the frontend proxy at `/api/webhooks?type=examples`.

@@ -2,6 +2,23 @@ import { WebhookStore } from "./store.js";
 import { validateWebhookUrl } from "./ssrf.js";
 import { canonicalizeJson, generateSignatureHeader } from "./hmac.js";
 import type { WebhookDelivery, WebhookEventEnvelope } from "./types.js";
+import { schemaVersionOrCurrent } from "./schema-version.js";
+
+/** Build the delivered v1-compatible envelope: existing keys stay, new keys are additive. */
+export function buildWebhookEnvelope(
+  delivery: Pick<WebhookDelivery, "event_id" | "event_type" | "stream_id" | "payload" | "schema_version">,
+  timestamp: number
+): WebhookEventEnvelope {
+  return {
+    event_id: delivery.event_id,
+    event_type: delivery.event_type,
+    eventType: delivery.event_type,
+    schemaVersion: schemaVersionOrCurrent(delivery.schema_version),
+    stream_id: delivery.stream_id,
+    timestamp,
+    payload: delivery.payload,
+  };
+}
 
 export class WebhookDispatcher {
   private running = false;
@@ -65,14 +82,11 @@ export class WebhookDispatcher {
     const start = Date.now();
     let currentUrl = endpoint.url;
 
-    // Build canonical envelope
-    const envelope: WebhookEventEnvelope = {
-      event_id: delivery.event_id,
-      event_type: delivery.event_type,
-      stream_id: delivery.stream_id,
-      timestamp: Math.floor(Date.now() / 1000),
-      payload: delivery.payload,
-    };
+    // Build canonical envelope (schemaVersion + eventType added in #876)
+    const envelope: WebhookEventEnvelope = buildWebhookEnvelope(
+      delivery,
+      Math.floor(Date.now() / 1000)
+    );
     const bodyString = canonicalizeJson(envelope);
 
     // Generate Streampay-Signature header

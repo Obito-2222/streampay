@@ -7,6 +7,7 @@ import type {
   WebhookAttemptRecord,
 } from "./types.js";
 import { calculateNextRetryDelay, isTerminalAttempt } from "./retry.js";
+import { schemaVersionOrCurrent } from "./schema-version.js";
 
 function nullableId(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value);
@@ -37,6 +38,7 @@ export class WebhookStore {
         stream_id TEXT,
         event_type TEXT NOT NULL,
         payload TEXT NOT NULL,
+        schema_version INTEGER NOT NULL DEFAULT 1,
         attempt INTEGER NOT NULL DEFAULT 1,
         status TEXT NOT NULL DEFAULT 'pending',
         status_code INTEGER,
@@ -56,6 +58,7 @@ export class WebhookStore {
         stream_id TEXT,
         event_type TEXT NOT NULL,
         payload TEXT NOT NULL,
+        schema_version INTEGER NOT NULL DEFAULT 1,
         attempts_count INTEGER NOT NULL,
         last_error TEXT NOT NULL,
         last_status_code INTEGER,
@@ -64,6 +67,14 @@ export class WebhookStore {
       );
       CREATE INDEX IF NOT EXISTS idx_dlq_endpoint ON webhook_dead_letter(endpoint_id);
     `);
+    // Existing databases created before #876 gain the schema version columns;
+    // historical rows default to v1, which is what they were written under.
+    for (const table of ["webhook_deliveries", "webhook_dead_letter"]) {
+      const columns = this.db.pragma(`table_info(${table})`) as Array<{ name: string }>;
+      if (!columns.some((c) => c.name === "schema_version")) {
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1;`);
+      }
+    }
   }
 
   createEndpoint(params: {
@@ -194,6 +205,8 @@ export class WebhookStore {
     streamId: string | null;
     ledgerClosedAt: string;
     data: Record<string, unknown>;
+    /** Schema version of `data`; defaults to v1 when omitted. */
+    schemaVersion?: number;
   }): number {
     const endpoints = this.listEndpoints().filter((ep) => ep.status === "active");
     let queued = 0;
@@ -209,8 +222,8 @@ export class WebhookStore {
       this.db
         .prepare(
           `INSERT INTO webhook_deliveries
-           (id, endpoint_id, event_id, stream_id, event_type, payload, attempt, status, next_retry_at, history, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 1, 'pending', ?, '[]', ?)`
+           (id, endpoint_id, event_id, stream_id, event_type, payload, schema_version, attempt, status, next_retry_at, history, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'pending', ?, '[]', ?)`
         )
         .run(
           deliveryId,
@@ -219,6 +232,7 @@ export class WebhookStore {
           event.streamId,
           event.name,
           JSON.stringify(event.data),
+          schemaVersionOrCurrent(event.schemaVersion),
           now, // first attempt immediate
           new Date(now).toISOString()
         );
@@ -300,8 +314,8 @@ export class WebhookStore {
       this.db
         .prepare(
           `INSERT INTO webhook_dead_letter
-           (id, delivery_id, endpoint_id, event_id, stream_id, event_type, payload, attempts_count, last_error, last_status_code, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (id, delivery_id, endpoint_id, event_id, stream_id, event_type, payload, schema_version, attempts_count, last_error, last_status_code, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           dlqId,
@@ -311,6 +325,7 @@ export class WebhookStore {
           d.stream_id,
           d.event_type,
           JSON.stringify(d.payload),
+          d.schema_version,
           d.attempt,
           errorMessage,
           statusCode ?? null,
@@ -377,8 +392,8 @@ export class WebhookStore {
     this.db
       .prepare(
         `INSERT INTO webhook_deliveries
-         (id, endpoint_id, event_id, stream_id, event_type, payload, attempt, status, next_retry_at, history, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, 'pending', ?, '[]', ?)`
+         (id, endpoint_id, event_id, stream_id, event_type, payload, schema_version, attempt, status, next_retry_at, history, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'pending', ?, '[]', ?)`
       )
       .run(
         newDeliveryId,
@@ -387,6 +402,7 @@ export class WebhookStore {
         item.stream_id,
         item.event_type,
         JSON.stringify(item.payload),
+        schemaVersionOrCurrent(item.schema_version),
         now,
         new Date(now).toISOString()
       );
@@ -415,6 +431,7 @@ export class WebhookStore {
       stream_id: nullableId(row.stream_id),
       event_type: String(row.event_type),
       payload,
+      schema_version: schemaVersionOrCurrent(row.schema_version),
       attempt: Number(row.attempt),
       status: row.status as WebhookDelivery["status"],
       status_code: row.status_code !== null ? Number(row.status_code) : undefined,
@@ -440,6 +457,7 @@ export class WebhookStore {
       stream_id: nullableId(row.stream_id),
       event_type: String(row.event_type),
       payload,
+      schema_version: schemaVersionOrCurrent(row.schema_version),
       attempts_count: Number(row.attempts_count),
       last_error: String(row.last_error),
       last_status_code: row.last_status_code !== null ? Number(row.last_status_code) : undefined,

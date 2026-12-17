@@ -1,0 +1,17 @@
+{
+  "new_policy": {
+    "max_duration": 86400,
+    "max_rate": 1000000,
+    "min_deposit": 1000000,
+    "min_duration": 86400,
+    "min_rate": 1000000
+  },
+  "old_policy": {
+    "max_duration": 86400,
+    "max_rate": 1000000,
+    "min_deposit": 1000000,
+    "min_duration": 86400,
+    "min_rate": 1000000
+  },
+  "token": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
+}

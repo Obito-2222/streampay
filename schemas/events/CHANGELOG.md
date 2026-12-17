@@ -144,6 +144,13 @@ versioned here: the `StreamPolicy` struct (`StreamPolicySet`) and the
 symbol. No shape change was made by the registry work itself — every
 fingerprint is the event the contract already emits.
 
+## Unreleased
+
+- Webhook delivery envelopes now carry `schemaVersion` and `eventType` (#876).
+  Additive only: all v1 event payloads and existing envelope fields are
+  unchanged. Example payloads for every v1 event live in `v1/examples/` and are
+  validated against the schemas in CI.
+
 <!--
 Add new entries here, newest first (immediately above `## v1.0.0`). Format
 (what the gate greps for):

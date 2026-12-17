@@ -10,6 +10,8 @@ export interface OutboxEventRow {
   ledger: number;
   ledger_cursor: string;
   payload: Record<string, unknown>;
+  /** Registry payload schema version, captured when the event was ingested. */
+  schema_version: number;
   ingested_at: string;
   retracted_at: string | null;
   retract_reason: string | null;
@@ -45,6 +47,8 @@ export interface OutboxIntent {
   name: string;
   ledger: number;
   payload: Record<string, unknown>;
+  /** Registry payload schema version, preserved across retries and DLQ replay. */
+  schema_version: number;
 }
 
 export interface OutboxStats {
@@ -64,6 +68,7 @@ export interface OutboxReplayPage {
     ledger: number;
     ledger_cursor: string;
     payload: Record<string, unknown>;
+    schema_version: number;
     ingested_at: string;
   }>;
   next_cursor: number | null;

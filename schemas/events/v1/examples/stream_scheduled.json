@@ -1,0 +1,14 @@
+{
+  "cancelable": true,
+  "deposit": 1000000,
+  "end_time": 1700000000,
+  "execute_after": 1000000,
+  "expires_at": 1700000000,
+  "fee_budget": 1000000,
+  "interval": 86400,
+  "occurrences": 10,
+  "recipient": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+  "sender": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+  "start_time": 1700000000,
+  "token": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
+}

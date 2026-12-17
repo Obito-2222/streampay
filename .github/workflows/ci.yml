@@ -349,6 +349,15 @@ jobs:
       - name: Compatibility checker tests
         run: node --test scripts/event_compat_check.test.mjs
 
+      # Example-payload registry (#876): every v1 event must have a checked-in
+      # synthetic example that validates against its canonical JSON Schema, and
+      # the validator's own tests prove a broken/missing example fails.
+      - name: Event example payloads validate against schemas
+        run: node scripts/validate_event_examples.mjs
+
+      - name: Event example validation tests
+        run: node --test scripts/validate_event_examples.test.mjs
+
   frontend:
     name: Frontend — lint / typecheck / tests / build / audit
     runs-on: ubuntu-latest

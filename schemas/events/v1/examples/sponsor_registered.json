@@ -1,0 +1,6 @@
+{
+  "per_beneficiary_limit": 1000000,
+  "per_period_limit": 86400,
+  "token": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+  "window_seconds": 86400
+}

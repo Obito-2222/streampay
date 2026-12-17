@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { DecodedEvent } from "../types.js";
+import { schemaVersionOrCurrent } from "../webhooks/schema-version.js";
 import type {
   OutboxConsumer,
   OutboxConsumerKind,
@@ -22,6 +23,7 @@ export interface NewOutboxEvent {
   ledger: number;
   ledgerCursor: string;
   payload: Record<string, unknown>;
+  schemaVersion?: number;
 }
 
 export class OutboxStore {
@@ -40,6 +42,7 @@ export class OutboxStore {
         ledger INTEGER NOT NULL,
         ledger_cursor TEXT NOT NULL,
         payload TEXT NOT NULL,
+        schema_version INTEGER NOT NULL DEFAULT 1,
         ingested_at TEXT NOT NULL,
         retracted_at TEXT,
         retract_reason TEXT
@@ -78,10 +81,14 @@ export class OutboxStore {
       CREATE INDEX IF NOT EXISTS idx_outbox_intents_event ON outbox_intents(event_seq);
     `);
 
+    try {
+      this.db.exec("ALTER TABLE outbox_events ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1;");
+    } catch {}
+
     this.insertEvent = this.db.prepare(
       `INSERT OR IGNORE INTO outbox_events
-       (idempotency_key, event_id, stream_id, name, ledger, ledger_cursor, payload, ingested_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+       (idempotency_key, event_id, stream_id, name, ledger, ledger_cursor, payload, schema_version, ingested_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     this.selectActiveConsumers = this.db.prepare(
       "SELECT * FROM outbox_consumers WHERE status = 'active' ORDER BY created_at ASC, id ASC"
@@ -107,6 +114,7 @@ export class OutboxStore {
       event.ledger,
       event.ledgerCursor,
       JSON.stringify(event.payload, (_k, v: unknown) => (typeof v === "bigint" ? v.toString() : v)),
+      schemaVersionOrCurrent(event.schemaVersion),
       now
     );
     if (inserted.changes === 0) return;
@@ -366,7 +374,7 @@ export class OutboxStore {
   replayEvents(streamId: string, afterSeq: number, limit: number): OutboxReplayPage {
     const rows = this.db
       .prepare(
-        `SELECT seq, idempotency_key, event_id, stream_id, name, ledger, ledger_cursor, payload, ingested_at
+        `SELECT seq, idempotency_key, event_id, stream_id, name, ledger, ledger_cursor, payload, schema_version, ingested_at
          FROM outbox_events
          WHERE stream_id = ? AND seq > ? AND retracted_at IS NULL
          ORDER BY seq ASC LIMIT ?`
@@ -381,6 +389,7 @@ export class OutboxStore {
       ledger: Number(r.ledger),
       ledger_cursor: String(r.ledger_cursor),
       payload: this.parsePayload(r.payload),
+      schema_version: schemaVersionOrCurrent(r.schema_version),
       ingested_at: String(r.ingested_at),
     }));
     return {
@@ -403,6 +412,7 @@ export class OutboxStore {
       ledger: Number(row.ledger),
       ledger_cursor: String(row.ledger_cursor),
       payload: this.parsePayload(row.payload),
+      schema_version: schemaVersionOrCurrent(row.schema_version),
       ingested_at: String(row.ingested_at),
       retracted_at: (row.retracted_at as string) ?? null,
       retract_reason: (row.retract_reason as string) ?? null,
@@ -412,7 +422,7 @@ export class OutboxStore {
   getIntent(id: number): OutboxIntent | undefined {
     const row = this.db
       .prepare(
-        `SELECT i.*, e.stream_id, e.name, e.ledger, e.payload
+        `SELECT i.*, e.stream_id, e.name, e.ledger, e.payload, e.schema_version
          FROM outbox_intents i JOIN outbox_events e ON e.seq = i.event_seq
          WHERE i.id = ?`
       )
@@ -435,7 +445,7 @@ export class OutboxStore {
     params.push(filter.limit);
     const rows = this.db
       .prepare(
-        `SELECT i.*, e.stream_id, e.name, e.ledger, e.payload
+        `SELECT i.*, e.stream_id, e.name, e.ledger, e.payload, e.schema_version
          FROM outbox_intents i JOIN outbox_events e ON e.seq = i.event_seq
          ${where} ORDER BY i.id ASC LIMIT ?`
       )
@@ -505,6 +515,7 @@ export class OutboxStore {
       name: String(row.name),
       ledger: Number(row.ledger),
       payload: this.parsePayload(row.payload),
+      schema_version: schemaVersionOrCurrent(row.schema_version),
     };
   }
 }
@@ -517,5 +528,6 @@ export function newOutboxEventFromDecoded(event: DecodedEvent, fallbackCursor: s
     ledger: event.ledger,
     ledgerCursor: event.pagingToken || fallbackCursor,
     payload: event.data,
+    schemaVersion: event.schemaVersion,
   };
 }

@@ -16,6 +16,8 @@ export interface DecodedEvent {
    */
   streamId: string | null;
   data: Record<string, EventValue>;
+  /** Payload schema version this event was ingested under (defaults to v1). */
+  schemaVersion?: number;
   txHash?: string;
   traceId?: string;
   spanId?: string;
