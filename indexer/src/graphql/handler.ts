@@ -83,7 +83,6 @@ export function registerGraphQLRoutes(
         maxDepth: options.maxDepth,
         maxComplexity: options.maxComplexity,
         maxQueryCost: options.maxQueryCost,
-        maxQueryCost: options.maxQueryCost,
       });
       return res.json(result);
     } catch (err) {

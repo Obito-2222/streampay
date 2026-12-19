@@ -22,4 +22,5 @@ export {
   type GraphQLExecutionResult,
   type Forecast,
 } from "./executor.js";
+export { estimateQueryCost, MAX_QUERY_COST, MAX_COST_LIST_SIZE } from "./cost.js";
 export { registerGraphQLRoutes, type GraphQLHandlerOptions } from "./handler.js";
