@@ -25,9 +25,11 @@ export const DEFAULT_RATE_REFILL_PER_SECOND = 10;
 
 export class GraphQLExecutionError extends Error {
   readonly status: number;
-  constructor(message: string, status = 400) {
+  readonly extensions?: Record<string, unknown>;
+  constructor(message: string, status = 400, extensions?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.extensions = extensions;
   }
 }
 
@@ -172,6 +174,7 @@ export interface ExecutorOptions {
 
 export interface GraphQLExecutionResult {
   data: Record<string, unknown>;
+  extensions: { cost: number };
 }
 
 interface Ctx {
@@ -511,13 +514,23 @@ export function executePersistedQuery(
   if (complexity > maxComplexity) {
     throw new GraphQLExecutionError(`query complexity ${complexity} exceeds limit ${maxComplexity}`, 400);
   }
+  const cost = estimateQueryCost(parsed.selections, variables);
+  const declaredLimit = PERSISTED_QUERY_MAX_COST[queryId];
+  const costLimit = Math.min(options.maxQueryCost ?? MAX_QUERY_COST, declaredLimit ?? MAX_QUERY_COST);
+  if (cost > costLimit) {
+    throw new GraphQLExecutionError(
+      `query cost ${cost} exceeds limit ${costLimit}`, 400,
+      { code: "QUERY_COST_EXCEEDED", cost, limit: costLimit }
+    );
+  }
   if (options.rateLimiter) {
     const tenant = options.tenant ?? "default";
-    const result = options.rateLimiter.tryConsume(tenant, Math.max(1, complexity));
+    const result = options.rateLimiter.tryConsume(tenant, cost);
     if (!result.allowed) {
       throw new GraphQLExecutionError(
         `rate budget exhausted for tenant ${tenant}; retry after ${result.retryAfterSeconds}s`,
-        429
+        429,
+        { code: "RATE_LIMITED", cost, retryAfter: result.retryAfterSeconds }
       );
     }
   }
@@ -536,14 +549,18 @@ export function executePersistedQuery(
 /** Validate every allowlisted query against the limits (used at boot and in tests). */
 export function validatePersistedQueries(
   maxDepth: number = MAX_DEPTH,
-  maxComplexity: number = MAX_COMPLEXITY
-): Array<{ queryId: string; depth: number; complexity: number }> {
+  maxComplexity: number = MAX_COMPLEXITY,
+  maxQueryCost: number = MAX_QUERY_COST
+): Array<{ queryId: string; depth: number; complexity: number; cost: number; maxCost: number }> {
   return Object.entries(PERSISTED_QUERIES).map(([queryId, text]) => {
     const parsed = parseGraphQLQuery(text);
     const depth = queryDepth(parsed.selections);
     const complexity = queryComplexity(parsed.selections);
+    const cost = estimateQueryCost(parsed.selections);
+    const maxCost = Math.min(maxQueryCost, PERSISTED_QUERY_MAX_COST[queryId] ?? MAX_QUERY_COST);
     if (depth > maxDepth) throw new GraphQLExecutionError(`persisted query ${queryId} depth ${depth} exceeds limit ${maxDepth}`, 400);
     if (complexity > maxComplexity) throw new GraphQLExecutionError(`persisted query ${queryId} complexity ${complexity} exceeds limit ${maxComplexity}`, 400);
+    if (cost > maxCost) throw new GraphQLExecutionError(`persisted query ${queryId} cost ${cost} exceeds limit ${maxCost}`, 400);
     return { queryId, depth, complexity, cost, maxCost };
   });
 }

@@ -26,6 +26,7 @@ export interface GraphQLHandlerOptions {
   rateLimiter?: PerTenantRateLimiter;
   maxDepth?: number;
   maxComplexity?: number;
+  maxQueryCost?: number;
 }
 
 export function registerGraphQLRoutes(
@@ -80,7 +81,9 @@ export function registerGraphQLRoutes(
         rateLimiter,
         tenant,
         maxDepth: options.maxDepth,
-        maxComplexity: options.maxComplexity,\n        maxQueryCost: options.maxQueryCost,
+        maxComplexity: options.maxComplexity,
+        maxQueryCost: options.maxQueryCost,
+        maxQueryCost: options.maxQueryCost,
       });
       return res.json(result);
     } catch (err) {

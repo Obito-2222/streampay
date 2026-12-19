@@ -9,7 +9,10 @@ import {
   GRAPHQL_SDL,
   STREAM_FIELD_MAP,
   streamTypeFields,
-  PERSISTED_QUERY_IDS,\n  PERSISTED_QUERY_MAX_COST,\n  estimateQueryCost,\n  MAX_QUERY_COST,
+  PERSISTED_QUERY_IDS,
+  PERSISTED_QUERY_MAX_COST,
+  estimateQueryCost,
+  MAX_QUERY_COST,
   parseGraphQLQuery,
   queryDepth,
   queryComplexity,
@@ -294,6 +297,7 @@ test("depth and complexity limits reject over-budget queries", () => {
     for (const v of validated) {
       assert.ok(v.depth <= MAX_DEPTH, `${v.queryId} depth ${v.depth}`);
       assert.ok(v.complexity <= MAX_COMPLEXITY, `${v.queryId} complexity ${v.complexity}`);
+      assert.ok(v.cost <= PERSISTED_QUERY_MAX_COST[v.queryId], `${v.queryId} cost ${v.cost} exceeds declared budget`);
     }
     // A deeply nested selection exceeds the depth limit.
     const deep = parseGraphQLQuery(`{ a { b { c { d { e { f { g } } } } } } }`);
