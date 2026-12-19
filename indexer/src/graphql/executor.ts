@@ -13,7 +13,8 @@ import type { StreamStore } from "../store.js";
 import type { Stream } from "../types.js";
 import { sanitizeAddress } from "../privacy.js";
 import { redactStream, redactEvent, redactWebhookEndpoint, type StreamHistoryRow } from "../redaction.js";
-import { getPersistedQuery, PERSISTED_QUERIES } from "./persisted.js";
+import { getPersistedQuery, PERSISTED_QUERIES, PERSISTED_QUERY_MAX_COST } from "./persisted.js";
+import { estimateQueryCost, MAX_QUERY_COST } from "./cost.js";
 import { parseGraphQLQuery, resolveArgs, queryDepth, queryComplexity, type FieldNode } from "./parser.js";
 
 export const MAX_DEPTH = 5;
@@ -164,6 +165,7 @@ export interface ExecutorOptions {
   nowSeconds?: number;
   maxDepth?: number;
   maxComplexity?: number;
+  maxQueryCost?: number;
   rateLimiter?: PerTenantRateLimiter;
   tenant?: string;
 }
@@ -528,7 +530,7 @@ export function executePersistedQuery(
   for (const field of parsed.selections) {
     data[field.alias ?? field.name] = resolveRootField(field, variables, ctx);
   }
-  return { data };
+  return { data, extensions: { cost } };
 }
 
 /** Validate every allowlisted query against the limits (used at boot and in tests). */
@@ -542,6 +544,6 @@ export function validatePersistedQueries(
     const complexity = queryComplexity(parsed.selections);
     if (depth > maxDepth) throw new GraphQLExecutionError(`persisted query ${queryId} depth ${depth} exceeds limit ${maxDepth}`, 400);
     if (complexity > maxComplexity) throw new GraphQLExecutionError(`persisted query ${queryId} complexity ${complexity} exceeds limit ${maxComplexity}`, 400);
-    return { queryId, depth, complexity };
+    return { queryId, depth, complexity, cost, maxCost };
   });
 }
